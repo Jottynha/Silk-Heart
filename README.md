@@ -1,6 +1,10 @@
-# Estante — Acervo pessoal
+# Silk Heart — Arquivo pessoal
 
 Aplicação estática feita com **Vite + JavaScript**, preparada para GitHub Pages. O catálogo fica em `public/data/obras.json`; não há backend ou banco de dados externo.
+
+## Identidade visual
+
+A interface usa o nome **Silk Heart** e uma direção visual monocromática inspirada na atmosfera contemplativa e gótica de Hollow Knight: branco, cinza e preto, tipografia serifada, ornamentos sutis e uma grade de capas mais espaçada. A página inicial prioriza a coleção, com filtros compactos e sem os cartões de estatísticas.
 
 ## Requisitos
 
@@ -30,7 +34,7 @@ Os arquivos prontos para hospedagem ficam em `dist/`.
 
 O arquivo principal é `public/data/obras.json`. Cada obra contém `id`, `title`, `category`, `rating`, `completedAt`, `sourceDateText`, `coverUrl`, `creator`, `year`, `notes`, `source`, `imageSource` e `needsCategoryReview`.
 
-A interface permite adicionar, editar e excluir obras, pesquisar e filtrar a coleção, procurar capas e selecionar uma referência visual.
+A interface do Silk Heart permite adicionar, editar e excluir obras, pesquisar e filtrar a coleção, procurar capas e selecionar uma referência visual.
 
 ### Salvamento automático e publicação
 
@@ -48,7 +52,7 @@ Não. Por padrão, o site salva no catálogo a URL HTTPS e os metadados da image
 
 ## Importação do PDF original
 
-O arquivo `public/data/obras.json` já contém 663 registros extraídos do PDF fornecido. O PDF não especificava explicitamente o tipo de mídia; por isso, os títulos que não puderam ser classificados com segurança foram mantidos em `outro` e marcados com `needsCategoryReview: true`. Use o filtro **Revisar tipo** na interface para corrigir esses casos.
+O arquivo `public/data/obras.json` já contém 663 registros extraídos do PDF fornecido. O PDF não especificava explicitamente o tipo de mídia; por isso, os títulos que não puderam ser classificados com segurança foram mantidos em `outro` e marcados com `needsCategoryReview: true`. Use o aviso de revisão na interface para corrigir esses casos.
 
 O importador reutilizável está em `scripts/import_pdf_catalog.py`. Com o Poppler instalado, execute a partir da raiz do projeto:
 

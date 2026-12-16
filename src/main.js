@@ -53,109 +53,88 @@ function escapeHtml(value = '') {
 
 function render() {
   const works = getVisibleWorks();
-  const rated = state.catalog.works.filter((work) => work.rating !== null);
   const needsReview = state.catalog.works.filter((work) => work.needsCategoryReview).length;
-  const average = rated.length
-    ? (rated.reduce((sum, work) => sum + work.rating, 0) / rated.length).toFixed(1).replace('.', ',')
-    : '—';
 
   app.innerHTML = `
-    <div class="layout-shell">
-      <aside class="sidebar">
-        <a class="brand" href="#inicio" aria-label="Estante, início">
-          <span class="brand-mark">e.</span>
-          <span class="brand-copy"><strong>estante</strong><small>ACERVO PESSOAL</small></span>
-        </a>
-        <div class="sidebar-rule"></div>
-        <p class="sidebar-label">ESPAÇO PESSOAL</p>
-        <nav class="side-nav" aria-label="Navegação principal">
-          <button class="nav-item active" type="button" data-nav="inicio"><span class="nav-icon">⌂</span> Visão geral</button>
-          <button class="nav-item" type="button" data-nav="colecao"><span class="nav-icon">▤</span> Minha coleção <span class="nav-count">${state.catalog.works.length}</span></button>
-        </nav>
-        <p class="sidebar-label category-heading">CATEGORIAS</p>
-        <nav class="side-nav category-nav" aria-label="Categorias">
-          ${CATEGORIES.map((category) => `
-            <button class="nav-item ${state.category === category.value && !state.reviewOnly ? 'active' : ''}" type="button" data-category="${category.value}">
-              <span class="category-dot dot-${category.value}"></span>${escapeHtml(category.label)}
-            </button>
-          `).join('')}
-        </nav>
-        <div class="sidebar-bottom">
-          <div class="private-note"><span class="lock-mark">◇</span><div><strong>Seu acervo</strong><small>Rascunho salvo no navegador</small></div></div>
-          <small class="sidebar-version">ESTANTE · VERSÃO 1.2</small>
-        </div>
-      </aside>
-
+    <div class="layout-shell" id="inicio">
       <main class="main-content">
         <header class="topbar">
-          <div class="breadcrumb"><span>ACERVO PESSOAL</span><span class="breadcrumb-separator">/</span><strong>VISÃO GERAL</strong></div>
-          <div class="top-actions">
-            <button class="button button-quiet" id="api-settings-button" type="button"><span>⚙</span> Fontes de imagem</button>
-            <button class="button button-quiet" id="import-button" type="button"><span>↑</span> Importar JSON</button>
-            <button class="button button-quiet" id="export-button" type="button"><span>↓</span> Exportar JSON</button>
-            <button class="button button-primary" id="add-button" type="button"><span>＋</span> Adicionar obra</button>
-          </div>
+          <a class="brand" href="#inicio" aria-label="Silk Heart, início">
+            <span class="brand-mark" aria-hidden="true">✧</span>
+            <span class="brand-copy"><strong>SILK HEART</strong><small>ARQUIVO PESSOAL</small></span>
+          </a>
+          <nav class="top-actions" aria-label="Ações do acervo">
+            <button class="button button-quiet" id="api-settings-button" type="button" aria-label="Configurar fontes de imagem"><span aria-hidden="true">⌘</span><span class="button-label">Fontes</span></button>
+            <button class="button button-quiet" id="import-button" type="button"><span aria-hidden="true">↥</span><span class="button-label">Importar</span></button>
+            <button class="button button-quiet" id="export-button" type="button"><span aria-hidden="true">↧</span><span class="button-label">Exportar</span></button>
+            <button class="button button-primary" id="add-button" type="button"><span aria-hidden="true">＋</span><span class="button-label">Adicionar obra</span></button>
+          </nav>
           <input id="import-file" type="file" accept="application/json,.json" hidden />
         </header>
 
         <section class="page-intro">
-          <div>
-            <p class="eyebrow">UM REGISTRO DO QUE PERMANECE</p>
-            <h1>Seu universo,<br /><em>em um só lugar.</em></h1>
-            <p class="intro-copy">Livros, filmes, jogos e outras obras que fizeram parte do seu caminho.</p>
+          <div class="intro-copy-block">
+            <p class="eyebrow"><span class="eyebrow-mark">✧</span> UM ARQUIVO DE MEMÓRIAS</p>
+            <h1>O que permanece<br /><em>depois da jornada.</em></h1>
+            <p class="intro-copy">Livros, filmes, jogos e mundos que merecem ser lembrados.</p>
           </div>
-          <div class="intro-decoration" aria-hidden="true"><span class="decoration-line"></span><span class="decoration-orbit orbit-one"></span><span class="decoration-orbit orbit-two"></span><span class="decoration-star">✳</span></div>
+          <div class="intro-decoration" aria-hidden="true">
+            <span class="decoration-orbit orbit-one"></span>
+            <span class="decoration-orbit orbit-two"></span>
+            <span class="decoration-line"></span>
+            <span class="decoration-star">✧</span>
+          </div>
         </section>
 
         ${renderPersistenceNotice()}
 
         ${needsReview ? `
           <section class="import-notice" aria-label="Categorias pendentes de revisão">
-            <div><strong>${needsReview} ${needsReview === 1 ? 'obra precisa' : 'obras precisam'} de revisão de categoria.</strong><span>O PDF não informava o tipo de mídia; estes registros foram mantidos em “Outros” para evitar classificações inventadas.</span></div>
-            <button class="button button-quiet" id="review-categories-button" type="button">Revisar agora ↗</button>
+            <span class="notice-symbol" aria-hidden="true">◇</span>
+            <div><strong>${needsReview} ${needsReview === 1 ? 'obra aguarda' : 'obras aguardam'} uma categoria.</strong><span>Alguns registros importados precisam de conferência.</span></div>
+            <button class="text-button" id="review-categories-button" type="button">Revisar <span aria-hidden="true">↗</span></button>
           </section>
         ` : ''}
 
-        <section class="stats-grid" aria-label="Resumo do acervo">
-          <article class="stat-card"><span class="stat-label">OBRAS NO ACERVO</span><strong>${state.catalog.works.length.toLocaleString('pt-BR')}</strong><span class="stat-foot">registros pessoais</span></article>
-          <article class="stat-card"><span class="stat-label">AVALIADAS</span><strong>${rated.length.toLocaleString('pt-BR')}</strong><span class="stat-foot">com nota atribuída</span></article>
-          <article class="stat-card"><span class="stat-label">NOTA MÉDIA</span><strong>${average}<small>${average === '—' ? '' : '/ 5'}</small></strong><span class="stat-foot">entre suas avaliações</span></article>
-          <article class="stat-card stat-card-accent"><span class="stat-label">NOTA MÁXIMA</span><strong>${state.catalog.works.filter((work) => work.rating === 5).length.toLocaleString('pt-BR')}</strong><span class="stat-foot">obras com 5 estrelas</span></article>
-        </section>
-
         <section class="collection-section" id="colecao">
           <div class="section-heading">
-            <div><p class="eyebrow">CATÁLOGO</p><h2>Minha coleção <span class="heading-count">${state.catalog.works.length}</span></h2></div>
+            <div class="section-title-wrap">
+              <p class="eyebrow">O SEU ACERVO</p>
+              <h2>Obras guardadas <span class="heading-count">${state.catalog.works.length.toLocaleString('pt-BR')}</span></h2>
+            </div>
             <div class="collection-tools">
-              <label class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Buscar uma obra..." value="${escapeHtml(state.search)}" aria-label="Buscar uma obra" /><kbd> / </kbd></label>
-              <label class="sort-select"><span class="sr-only">Ordenação</span><select id="sort-select"><option value="recentes" ${state.sort === 'recentes' ? 'selected' : ''}>Mais recentes</option><option value="nota" ${state.sort === 'nota' ? 'selected' : ''}>Maior nota</option><option value="titulo" ${state.sort === 'titulo' ? 'selected' : ''}>Título A–Z</option></select></label>
+              <label class="search-box"><span aria-hidden="true">⌕</span><input id="search-input" type="search" placeholder="Buscar no acervo" value="${escapeHtml(state.search)}" aria-label="Buscar uma obra" /><kbd>/</kbd></label>
+              <label class="sort-select"><span class="sr-only">Categoria</span><select id="category-select" aria-label="Filtrar por categoria"><option value="todos">Todas as categorias</option>${CATEGORIES.map((category) => `<option value="${category.value}" ${state.category === category.value ? 'selected' : ''}>${escapeHtml(category.label)}</option>`).join('')}</select></label>
+              <label class="sort-select sort-select-order"><span class="sr-only">Ordenação</span><select id="sort-select" aria-label="Ordenar obras"><option value="recentes" ${state.sort === 'recentes' ? 'selected' : ''}>Recentes</option><option value="nota" ${state.sort === 'nota' ? 'selected' : ''}>Nota</option><option value="titulo" ${state.sort === 'titulo' ? 'selected' : ''}>Título</option></select></label>
             </div>
           </div>
-          <div class="filter-row">
-            <button class="filter-chip ${state.category === 'todos' && !state.reviewOnly ? 'selected' : ''}" data-category="todos" type="button">Todas</button>
-            ${CATEGORIES.map((category) => `<button class="filter-chip ${state.category === category.value && !state.reviewOnly ? 'selected' : ''}" data-category="${category.value}" type="button">${escapeHtml(category.label)}</button>`).join('')}
-            ${state.reviewOnly ? '<button class="filter-chip selected" data-review-filter type="button">Somente pendentes ×</button>' : ''}
+          <div class="results-line">
+            <span>${works.length.toLocaleString('pt-BR')} ${works.length === 1 ? 'obra encontrada' : 'obras encontradas'}</span>
+            <span class="results-hint">${state.category === 'todos' ? 'UMA COLEÇÃO EM CONSTANTE CONSTRUÇÃO' : escapeHtml(categoryLabel(state.category).toLocaleUpperCase('pt-BR'))}</span>
+            ${state.reviewOnly ? '<button class="text-button review-clear" data-review-filter type="button">Limpar revisão ×</button>' : ''}
           </div>
-          <div class="results-line"><span>${works.length} ${works.length === 1 ? 'obra encontrada' : 'obras encontradas'}</span><span class="results-hint">CAPAS E AVALIAÇÕES</span></div>
           ${works.length ? `<div class="works-grid">${works.map(renderCard).join('')}</div>` : renderEmptyState()}
         </section>
 
         <footer class="page-footer">
-          <div class="footer-signature"><span>ESTANTE — UM ARQUIVO EM CONSTANTE CONSTRUÇÃO.</span><span>SEUS REGISTROS, SUAS MEMÓRIAS.</span></div>
-          <section class="credits-section" aria-labelledby="credits-title">
-            <p class="eyebrow" id="credits-title">FONTES E CRÉDITOS</p>
-            <div class="credits-grid">
-              <div class="credit-item credit-tmdb">
-                <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer" aria-label="The Movie Database (TMDB)">
-                  <img src="https://www.themoviedb.org/assets/2/v4/logos/blue_long_2.svg" alt="The Movie Database (TMDB)" loading="lazy" />
-                </a>
-                <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+          <div class="footer-signature"><span>SILK HEART</span><span>GUARDAR TAMBÉM É UMA FORMA DE LEMBRAR.</span></div>
+          <details class="credits-details">
+            <summary>Fontes e créditos</summary>
+            <section class="credits-section" aria-labelledby="credits-title">
+              <p class="eyebrow" id="credits-title">FONTES DE REFERÊNCIA VISUAL</p>
+              <div class="credits-grid">
+                <div class="credit-item credit-tmdb">
+                  <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer" aria-label="The Movie Database (TMDB)">
+                    <img src="https://www.themoviedb.org/assets/2/v4/logos/blue_long_2.svg" alt="The Movie Database (TMDB)" loading="lazy" />
+                  </a>
+                  <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+                </div>
+                <div class="credit-item"><strong>RAWG</strong><p>Dados e imagens de jogos podem ser fornecidos pela <a href="https://rawg.io/" target="_blank" rel="noreferrer">RAWG</a>.</p></div>
+                <div class="credit-item"><strong>Google Books</strong><p>Metadados e capas de livros podem ser fornecidos pelo <a href="https://books.google.com/" target="_blank" rel="noreferrer">Google Books</a>.</p></div>
+                <div class="credit-item"><strong>AniList</strong><p>Informações de anime e mangá podem ser fornecidas pela <a href="https://anilist.co/" target="_blank" rel="noreferrer">AniList</a>.</p></div>
               </div>
-              <div class="credit-item"><strong>RAWG</strong><p>Dados e imagens de jogos podem ser fornecidos pela <a href="https://rawg.io/" target="_blank" rel="noreferrer">RAWG</a>.</p></div>
-              <div class="credit-item"><strong>Google Books</strong><p>Metadados e capas de livros podem ser fornecidos pelo <a href="https://books.google.com/" target="_blank" rel="noreferrer">Google Books</a>.</p></div>
-              <div class="credit-item"><strong>AniList</strong><p>Informações de anime e mangá podem ser fornecidas pela <a href="https://anilist.co/" target="_blank" rel="noreferrer">AniList</a>.</p></div>
-            </div>
-          </section>
+            </section>
+          </details>
         </footer>
       </main>
     </div>
@@ -170,19 +149,23 @@ function renderCard(work) {
   const category = categoryLabel(work.category);
   const cover = work.coverUrl
     ? `<img src="${escapeHtml(work.coverUrl)}" alt="Capa de ${escapeHtml(work.title)}" loading="lazy" referrerpolicy="no-referrer" />`
-    : `<div class="cover-placeholder placeholder-${work.category}"><span class="placeholder-symbol">${escapeHtml(category.slice(0, 1).toUpperCase())}</span><span class="placeholder-title">${escapeHtml(work.title)}</span><span class="placeholder-category">${escapeHtml(category)}</span></div>`;
+    : `<div class="cover-placeholder placeholder-${work.category}"><span class="placeholder-symbol">✧</span><span class="placeholder-title">${escapeHtml(work.title)}</span><span class="placeholder-category">${escapeHtml(category)}</span></div>`;
 
   return `
     <article class="work-card">
-      <div class="cover-frame">
-        ${cover}
-        ${work.rating !== null ? `<span class="rating-pill"><span>★</span> ${ratingLabel(work.rating)}</span>` : '<span class="rating-pill unrated">SEM NOTA</span>'}
-        ${work.needsCategoryReview ? '<span class="category-review-pill">REVISAR TIPO</span>' : ''}
-        <div class="card-overlay"><button type="button" class="card-action" data-edit="${escapeHtml(work.id)}" aria-label="Editar ${escapeHtml(work.title)}">Editar obra ↗</button></div>
-      </div>
-      <div class="work-meta"><span class="work-category">${escapeHtml(category)}</span><span class="work-date">${dateLabel(work.completedAt)}</span></div>
-      <h3 title="${escapeHtml(work.title)}">${escapeHtml(work.title)}</h3>
-      ${work.creator ? `<p class="work-creator">${escapeHtml(work.creator)}${work.year ? ` · ${escapeHtml(work.year)}` : ''}</p>` : '<p class="work-creator muted-creator">Registro pessoal</p>'}
+      <button class="work-open" type="button" data-edit="${escapeHtml(work.id)}" aria-label="Abrir ${escapeHtml(work.title)}">
+        <span class="cover-frame">
+          ${cover}
+          ${work.rating !== null ? `<span class="rating-pill"><span>✦</span> ${ratingLabel(work.rating)}</span>` : '<span class="rating-pill unrated">SEM NOTA</span>'}
+          ${work.needsCategoryReview ? '<span class="category-review-pill">REVISAR</span>' : ''}
+          <span class="card-overlay"><span class="card-action">Ver registro <span aria-hidden="true">↗</span></span></span>
+        </span>
+        <span class="work-card-copy">
+          <span class="work-category">${escapeHtml(category)}</span>
+          <span class="work-title" title="${escapeHtml(work.title)}">${escapeHtml(work.title)}</span>
+          <span class="work-date">${work.completedAt ? dateLabel(work.completedAt) : 'Registro pessoal'}</span>
+        </span>
+      </button>
     </article>
   `;
 }
@@ -191,7 +174,7 @@ function renderEmptyState() {
   const noItems = state.catalog.works.length === 0;
   return `
     <div class="empty-state">
-      <div class="empty-illustration"><span>✳</span><span>▧</span><span>✦</span></div>
+      <div class="empty-illustration"><span>✧</span><span>◇</span><span>✧</span></div>
       <p class="eyebrow">${noItems ? 'O COMEÇO DO SEU ACERVO' : 'NENHUM RESULTADO'}</p>
       <h3>${noItems ? 'Toda coleção começa com uma obra.' : 'Não encontramos essa obra.'}</h3>
       <p>${noItems ? 'Adicione seu primeiro livro, filme, jogo ou qualquer outra obra que queira guardar.' : 'Tente mudar a busca ou selecionar outra categoria.'}</p>
@@ -238,11 +221,11 @@ function bindEvents() {
     state.sort = event.target.value;
     render();
   });
-  document.querySelectorAll('[data-category]').forEach((button) => button.addEventListener('click', () => {
-    state.category = button.dataset.category;
+  document.querySelector('#category-select')?.addEventListener('change', (event) => {
+    state.category = event.target.value;
     state.reviewOnly = false;
     render();
-  }));
+  });
   document.querySelectorAll('[data-edit]').forEach((button) => button.addEventListener('click', () => openEditor(button.dataset.edit)));
   document.querySelector('#clear-filters')?.addEventListener('click', () => {
     state.search = '';
@@ -363,7 +346,7 @@ async function handleCoverSearch() {
     }
     panel.querySelector('[data-open-api-settings]')?.addEventListener('click', openApiSettings);
   } catch (error) {
-    panel.innerHTML = `<div class="search-empty search-error"><strong>Não foi possível pesquisar.</strong><span>${escapeHtml(error.message)}</span><span>Você pode configurar as fontes pelo botão “Fontes de imagem” no topo da estante.</span></div>`;
+    panel.innerHTML = `<div class="search-empty search-error"><strong>Não foi possível pesquisar.</strong><span>${escapeHtml(error.message)}</span><span>Você pode configurar as fontes pelo botão “Fontes de imagem” no topo do Silk Heart.</span></div>`;
   } finally {
     button.disabled = false;
     button.innerHTML = '<span>⌕</span> Buscar capa automaticamente';
@@ -616,7 +599,7 @@ function restoreConflictingDraft() {
 }
 
 async function start() {
-  app.innerHTML = '<div class="loading-screen"><span class="loading-mark">e.</span><p>Preparando sua estante...</p></div>';
+  app.innerHTML = '<div class="loading-screen"><span class="loading-mark">✧</span><p>Abrindo Silk Heart...</p></div>';
   state.apiKeys = loadApiSettings();
   try {
     const publishedCatalog = await loadCatalog();
@@ -640,7 +623,7 @@ async function start() {
     }
     render();
   } catch (error) {
-    app.innerHTML = `<main class="load-error"><span class="brand-mark">e.</span><p class="eyebrow">ERRO AO ABRIR O ACERVO</p><h1>Não foi possível carregar as obras.</h1><p>${escapeHtml(error.message)}</p><p>Verifique se <code>public/data/obras.json</code> existe e contém um array chamado <code>works</code>.</p></main>`;
+    app.innerHTML = `<main class="load-error"><span class="brand-mark">✧</span><p class="eyebrow">SILK HEART · ERRO AO ABRIR O ACERVO</p><h1>Não foi possível carregar as obras.</h1><p>${escapeHtml(error.message)}</p><p>Verifique se <code>public/data/obras.json</code> existe e contém um array chamado <code>works</code>.</p></main>`;
   }
 }
 
