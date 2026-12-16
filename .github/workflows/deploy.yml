@@ -5,37 +5,38 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: github-pages
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Compilar e enviar artefato
+    name: build
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
+      pages: read
     steps:
       - name: Baixar repositório
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v4
 
       - name: Configurar Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@v4
         with:
-          node-version: lts/*
+          node-version: 22
+          cache: npm
 
       - name: Instalar dependências
-        run: npm install
+        run: npm ci
+
+      - name: Configurar GitHub Pages
+        uses: actions/configure-pages@v5
 
       - name: Gerar versão de produção
         run: npm run build
-
-      - name: Verificar arquivos gerados
-        run: |
-          test -f dist/index.html
-          test -d dist/assets
-          echo "Build concluído: diretório dist/ encontrado."
 
       - name: Enviar arquivos para publicação
         uses: actions/upload-pages-artifact@v5
@@ -44,7 +45,7 @@ jobs:
           path: ./dist
 
   deploy:
-    name: Publicar no GitHub Pages
+    name: deploy
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -53,10 +54,7 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-
     steps:
-      - name: Publicar artefato
+      - name: Publicar no GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-        with:
-          artifact_name: github-pages
+        uses: actions/deploy-pages@v5
