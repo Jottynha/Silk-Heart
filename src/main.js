@@ -7,18 +7,31 @@ import {
   normalizeWork,
   parseCatalogFile,
 } from './services/catalog.js';
+import {
+  clearApiSettings,
+  loadApiSettings,
+  saveApiSettings,
+  searchArtwork,
+} from './services/image-search.js';
 
 const app = document.querySelector('#app');
 const state = {
-  catalog: { schemaVersion: 1, updatedAt: null, works: [] },
+  catalog: { schemaVersion: 2, updatedAt: null, importedFrom: null, works: [] },
   search: '',
   category: 'todos',
   sort: 'recentes',
+  reviewOnly: false,
   editingId: null,
+  apiKeys: { tmdbToken: '', rawgKey: '' },
+  coverResults: [],
+  selectedImageSource: null,
+  categoryChanged: false,
 };
 
 const categoryLabel = (value) => CATEGORIES.find((item) => item.value === value)?.label || 'Outros';
-const dateLabel = (value) => value ? new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`)) : 'Sem data';
+const dateLabel = (value) => value
+  ? new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`))
+  : 'Sem data';
 const ratingLabel = (value) => value === null || value === undefined ? 'Sem nota' : Number(value).toFixed(1).replace('.', ',');
 
 function escapeHtml(value = '') {
@@ -30,6 +43,7 @@ function escapeHtml(value = '') {
 function render() {
   const works = getVisibleWorks();
   const rated = state.catalog.works.filter((work) => work.rating !== null);
+  const needsReview = state.catalog.works.filter((work) => work.needsCategoryReview).length;
   const average = rated.length
     ? (rated.reduce((sum, work) => sum + work.rating, 0) / rated.length).toFixed(1).replace('.', ',')
     : '—';
@@ -50,14 +64,14 @@ function render() {
         <p class="sidebar-label category-heading">CATEGORIAS</p>
         <nav class="side-nav category-nav" aria-label="Categorias">
           ${CATEGORIES.map((category) => `
-            <button class="nav-item ${state.category === category.value ? 'active' : ''}" type="button" data-category="${category.value}">
+            <button class="nav-item ${state.category === category.value && !state.reviewOnly ? 'active' : ''}" type="button" data-category="${category.value}">
               <span class="category-dot dot-${category.value}"></span>${escapeHtml(category.label)}
             </button>
           `).join('')}
         </nav>
         <div class="sidebar-bottom">
           <div class="private-note"><span class="lock-mark">◇</span><div><strong>Seu acervo</strong><small>Dados versionados no GitHub</small></div></div>
-          <small class="sidebar-version">ESTANTE · VERSÃO 1.0</small>
+          <small class="sidebar-version">ESTANTE · VERSÃO 1.1</small>
         </div>
       </aside>
 
@@ -65,6 +79,7 @@ function render() {
         <header class="topbar">
           <div class="breadcrumb"><span>ACERVO PESSOAL</span><span class="breadcrumb-separator">/</span><strong>VISÃO GERAL</strong></div>
           <div class="top-actions">
+            <button class="button button-quiet" id="api-settings-button" type="button"><span>⚙</span> Fontes de imagem</button>
             <button class="button button-quiet" id="import-button" type="button"><span>↑</span> Importar JSON</button>
             <button class="button button-quiet" id="export-button" type="button"><span>↓</span> Exportar JSON</button>
             <button class="button button-primary" id="add-button" type="button"><span>＋</span> Adicionar obra</button>
@@ -80,6 +95,13 @@ function render() {
           </div>
           <div class="intro-decoration" aria-hidden="true"><span class="decoration-line"></span><span class="decoration-orbit orbit-one"></span><span class="decoration-orbit orbit-two"></span><span class="decoration-star">✳</span></div>
         </section>
+
+        ${needsReview ? `
+          <section class="import-notice" aria-label="Categorias pendentes de revisão">
+            <div><strong>${needsReview} ${needsReview === 1 ? 'obra precisa' : 'obras precisam'} de revisão de categoria.</strong><span>O PDF não informava o tipo de mídia; estes registros foram mantidos em “Outros” para evitar classificações inventadas.</span></div>
+            <button class="button button-quiet" id="review-categories-button" type="button">Revisar agora ↗</button>
+          </section>
+        ` : ''}
 
         <section class="stats-grid" aria-label="Resumo do acervo">
           <article class="stat-card"><span class="stat-label">OBRAS NO ACERVO</span><strong>${state.catalog.works.length.toLocaleString('pt-BR')}</strong><span class="stat-foot">registros pessoais</span></article>
@@ -97,14 +119,31 @@ function render() {
             </div>
           </div>
           <div class="filter-row">
-            <button class="filter-chip ${state.category === 'todos' ? 'selected' : ''}" data-category="todos" type="button">Todas</button>
-            ${CATEGORIES.map((category) => `<button class="filter-chip ${state.category === category.value ? 'selected' : ''}" data-category="${category.value}" type="button">${escapeHtml(category.label)}</button>`).join('')}
+            <button class="filter-chip ${state.category === 'todos' && !state.reviewOnly ? 'selected' : ''}" data-category="todos" type="button">Todas</button>
+            ${CATEGORIES.map((category) => `<button class="filter-chip ${state.category === category.value && !state.reviewOnly ? 'selected' : ''}" data-category="${category.value}" type="button">${escapeHtml(category.label)}</button>`).join('')}
+            ${state.reviewOnly ? '<button class="filter-chip selected" data-review-filter type="button">Somente pendentes ×</button>' : ''}
           </div>
           <div class="results-line"><span>${works.length} ${works.length === 1 ? 'obra encontrada' : 'obras encontradas'}</span><span class="results-hint">CAPAS E AVALIAÇÕES</span></div>
           ${works.length ? `<div class="works-grid">${works.map(renderCard).join('')}</div>` : renderEmptyState()}
         </section>
 
-        <footer class="page-footer"><span>ESTANTE — UM ARQUIVO EM CONSTANTE CONSTRUÇÃO.</span><span>SEUS REGISTROS, SUAS MEMÓRIAS.</span></footer>
+        <footer class="page-footer">
+          <div class="footer-signature"><span>ESTANTE — UM ARQUIVO EM CONSTANTE CONSTRUÇÃO.</span><span>SEUS REGISTROS, SUAS MEMÓRIAS.</span></div>
+          <section class="credits-section" aria-labelledby="credits-title">
+            <p class="eyebrow" id="credits-title">FONTES E CRÉDITOS</p>
+            <div class="credits-grid">
+              <div class="credit-item credit-tmdb">
+                <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer" aria-label="The Movie Database (TMDB)">
+                  <img src="https://www.themoviedb.org/assets/2/v4/logos/blue_long_2.svg" alt="The Movie Database (TMDB)" loading="lazy" />
+                </a>
+                <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+              </div>
+              <div class="credit-item"><strong>RAWG</strong><p>Dados e imagens de jogos podem ser fornecidos pela <a href="https://rawg.io/" target="_blank" rel="noreferrer">RAWG</a>.</p></div>
+              <div class="credit-item"><strong>Google Books</strong><p>Metadados e capas de livros podem ser fornecidos pelo <a href="https://books.google.com/" target="_blank" rel="noreferrer">Google Books</a>.</p></div>
+              <div class="credit-item"><strong>AniList</strong><p>Informações de anime e mangá podem ser fornecidas pela <a href="https://anilist.co/" target="_blank" rel="noreferrer">AniList</a>.</p></div>
+            </div>
+          </section>
+        </footer>
       </main>
     </div>
     <div id="dialog-root"></div>
@@ -125,6 +164,7 @@ function renderCard(work) {
       <div class="cover-frame">
         ${cover}
         ${work.rating !== null ? `<span class="rating-pill"><span>★</span> ${ratingLabel(work.rating)}</span>` : '<span class="rating-pill unrated">SEM NOTA</span>'}
+        ${work.needsCategoryReview ? '<span class="category-review-pill">REVISAR TIPO</span>' : ''}
         <div class="card-overlay"><button type="button" class="card-action" data-edit="${escapeHtml(work.id)}" aria-label="Editar ${escapeHtml(work.title)}">Editar obra ↗</button></div>
       </div>
       <div class="work-meta"><span class="work-category">${escapeHtml(category)}</span><span class="work-date">${dateLabel(work.completedAt)}</span></div>
@@ -151,8 +191,9 @@ function getVisibleWorks() {
   const query = state.search.trim().toLocaleLowerCase('pt-BR');
   const works = state.catalog.works.filter((work) => {
     const matchesCategory = state.category === 'todos' || work.category === state.category;
+    const matchesReview = !state.reviewOnly || work.needsCategoryReview;
     const searchable = `${work.title} ${work.creator} ${work.notes}`.toLocaleLowerCase('pt-BR');
-    return matchesCategory && (!query || searchable.includes(query));
+    return matchesCategory && matchesReview && (!query || searchable.includes(query));
   });
 
   return works.sort((a, b) => {
@@ -165,9 +206,10 @@ function getVisibleWorks() {
 function bindEvents() {
   document.querySelector('#add-button')?.addEventListener('click', () => openEditor());
   document.querySelector('#empty-add-button')?.addEventListener('click', () => openEditor());
+  document.querySelector('#api-settings-button')?.addEventListener('click', openApiSettings);
   document.querySelector('#export-button')?.addEventListener('click', () => {
     downloadCatalog(state.catalog);
-    showToast('Arquivo obras.json exportado.');
+    showToast('Arquivo obras.json exportado. Substitua public/data/obras.json no repositório.');
   });
   document.querySelector('#import-button')?.addEventListener('click', () => document.querySelector('#import-file').click());
   document.querySelector('#import-file')?.addEventListener('change', handleImport);
@@ -185,12 +227,24 @@ function bindEvents() {
   });
   document.querySelectorAll('[data-category]').forEach((button) => button.addEventListener('click', () => {
     state.category = button.dataset.category;
+    state.reviewOnly = false;
     render();
   }));
   document.querySelectorAll('[data-edit]').forEach((button) => button.addEventListener('click', () => openEditor(button.dataset.edit)));
   document.querySelector('#clear-filters')?.addEventListener('click', () => {
     state.search = '';
     state.category = 'todos';
+    state.reviewOnly = false;
+    render();
+  });
+  document.querySelector('#review-categories-button')?.addEventListener('click', () => {
+    state.category = 'todos';
+    state.reviewOnly = true;
+    render();
+    document.querySelector('#colecao')?.scrollIntoView({ behavior: 'smooth' });
+  });
+  document.querySelector('[data-review-filter]')?.addEventListener('click', () => {
+    state.reviewOnly = false;
     render();
   });
   document.querySelectorAll('[data-nav]').forEach((button) => button.addEventListener('click', () => {
@@ -202,6 +256,9 @@ function bindEvents() {
 function openEditor(id = null) {
   const existing = id ? state.catalog.works.find((work) => work.id === id) : null;
   state.editingId = id;
+  state.coverResults = [];
+  state.selectedImageSource = existing?.imageSource || null;
+  state.categoryChanged = false;
   const root = document.querySelector('#dialog-root');
   root.innerHTML = `
     <div class="dialog-backdrop" data-close-dialog>
@@ -212,10 +269,15 @@ function openEditor(id = null) {
             <label class="form-field field-full"><span>Título <b>*</b></span><input name="title" required maxlength="180" placeholder="Nome da obra" value="${escapeHtml(existing?.title || '')}" /></label>
             <label class="form-field"><span>Categoria <b>*</b></span><select name="category" required>${CATEGORIES.map((category) => `<option value="${category.value}" ${existing?.category === category.value ? 'selected' : ''}>${escapeHtml(category.label)}</option>`).join('')}</select></label>
             <label class="form-field"><span>Nota (0 a 5)</span><select name="rating"><option value="">Ainda não avaliada</option>${Array.from({ length: 11 }, (_, index) => index * 0.5).reverse().map((value) => `<option value="${value}" ${existing?.rating === value ? 'selected' : ''}>${value.toFixed(1).replace('.', ',')}</option>`).join('')}</select></label>
-            <label class="form-field"><span>Data de conclusão</span><input name="completedAt" type="date" value="${escapeHtml(existing?.completedAt || '')}" /></label>
+            <label class="form-field"><span>Data de conclusão</span><input name="completedAt" type="date" value="${escapeHtml(existing?.completedAt || '')}" />${existing?.sourceDateText ? `<small>Data original no PDF: ${escapeHtml(existing.sourceDateText)}</small>` : ''}</label>
             <label class="form-field"><span>Autor / criador</span><input name="creator" maxlength="140" placeholder="Opcional" value="${escapeHtml(existing?.creator || '')}" /></label>
             <label class="form-field"><span>Ano</span><input name="year" inputmode="numeric" maxlength="4" placeholder="Ex.: 2026" value="${escapeHtml(existing?.year || '')}" /></label>
-            <label class="form-field field-full"><span>Endereço da capa ou pôster</span><input name="coverUrl" type="url" placeholder="https://..." value="${escapeHtml(existing?.coverUrl || '')}" /><small>Por enquanto, você pode colar um endereço de imagem. A busca automática será integrada depois.</small></label>
+            <div class="field-full cover-search-block">
+              <div><strong>Referência visual</strong><p>Pesquise uma capa, pôster ou imagem e escolha o resultado correspondente à edição que você consumiu.</p></div>
+              <button class="button button-secondary" id="cover-search-button" type="button"><span>⌕</span> Buscar capa automaticamente</button>
+              <div id="cover-search-panel" class="cover-search-panel" aria-live="polite"></div>
+            </div>
+            <label class="form-field field-full"><span>Endereço da capa ou pôster</span><input name="coverUrl" type="url" placeholder="https://..." value="${escapeHtml(existing?.coverUrl || '')}" /><small>Também é possível inserir uma URL manualmente. A URL da imagem selecionada será guardada no seu JSON.</small></label>
             <label class="form-field field-full"><span>Anotações pessoais</span><textarea name="notes" rows="4" maxlength="12000" placeholder="O que você gostaria de registrar sobre esta obra?">${escapeHtml(existing?.notes || '')}</textarea></label>
           </div>
           <div class="dialog-footer">
@@ -232,14 +294,156 @@ function openEditor(id = null) {
   }));
   root.querySelector('#work-form').addEventListener('submit', handleSave);
   root.querySelector('#delete-work')?.addEventListener('click', () => deleteWork(id));
+  root.querySelector('#cover-search-button')?.addEventListener('click', handleCoverSearch);
+  root.querySelector('[name="coverUrl"]')?.addEventListener('input', () => { state.selectedImageSource = null; });
+  root.querySelector('[name="category"]')?.addEventListener('change', () => {
+    state.categoryChanged = true;
+    state.selectedImageSource = null;
+    state.coverResults = [];
+    root.querySelector('#cover-search-panel').innerHTML = '';
+  });
   root.querySelector('[name="title"]')?.focus();
 }
 
 function closeEditor() {
   document.querySelector('#dialog-root').innerHTML = '';
   state.editingId = null;
+  state.coverResults = [];
+  state.selectedImageSource = null;
 }
 
+async function handleCoverSearch() {
+  const root = document.querySelector('#dialog-root');
+  const form = root.querySelector('#work-form');
+  if (!form) return;
+  const query = form.elements.title.value.trim();
+  const category = form.elements.category.value;
+  const button = root.querySelector('#cover-search-button');
+  const panel = root.querySelector('#cover-search-panel');
+  if (!query) {
+    showToast('Digite o título da obra antes de pesquisar.', 'error');
+    form.elements.title.focus();
+    return;
+  }
+
+  button.disabled = true;
+  button.innerHTML = '<span class="mini-spinner"></span> Pesquisando...';
+  panel.innerHTML = '<p class="search-status">Consultando as fontes de imagem disponíveis...</p>';
+  try {
+    const response = await searchArtwork({ query, category, credentials: state.apiKeys });
+    state.coverResults = response.results;
+    if (!response.results.length) {
+      panel.innerHTML = `
+        <div class="search-empty"><strong>Nenhuma capa encontrada.</strong><span>Tente outro título, confira a categoria ou insira uma URL manualmente.</span></div>
+        ${renderSearchWarnings(response.warnings)}
+      `;
+    } else {
+      panel.innerHTML = `
+        <div class="cover-results-heading"><strong>${response.results.length} ${response.results.length === 1 ? 'resultado' : 'resultados'} encontrados</strong><span>Selecione a imagem correta</span></div>
+        <div class="cover-results-grid">${response.results.map((item, index) => renderCoverResult(item, index)).join('')}</div>
+        ${renderSearchWarnings(response.warnings)}
+        <p class="provider-attribution">Imagens e metadados são fornecidos pelos serviços indicados em cada resultado. Confira a correspondência antes de salvar.</p>
+      `;
+      panel.querySelectorAll('[data-cover-result]').forEach((resultButton) => {
+        resultButton.addEventListener('click', () => selectCover(Number(resultButton.dataset.coverResult)));
+      });
+    }
+    panel.querySelector('[data-open-api-settings]')?.addEventListener('click', openApiSettings);
+  } catch (error) {
+    panel.innerHTML = `<div class="search-empty search-error"><strong>Não foi possível pesquisar.</strong><span>${escapeHtml(error.message)}</span><span>Você pode configurar as fontes pelo botão “Fontes de imagem” no topo da estante.</span></div>`;
+  } finally {
+    button.disabled = false;
+    button.innerHTML = '<span>⌕</span> Buscar capa automaticamente';
+  }
+}
+
+function renderCoverResult(item, index) {
+  return `
+    <button class="cover-result" type="button" data-cover-result="${index}">
+      <span class="cover-result-image"><img src="${escapeHtml(item.coverUrl)}" alt="Capa: ${escapeHtml(item.title)}" loading="lazy" /></span>
+      <span class="cover-result-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.creator || item.year || 'Sem informação complementar')}</small><small class="cover-result-provider">${escapeHtml(item.provider)}${item.year ? ` · ${escapeHtml(item.year)}` : ''}</small></span>
+      <span class="cover-result-select">Usar imagem</span>
+    </button>
+  `;
+}
+
+function renderSearchWarnings(warnings = []) {
+  if (!warnings.length) return '';
+  const needsCredentials = warnings.some((warning) => /Read Access Token|chave da RAWG/i.test(warning));
+  return `<div class="search-warnings"><strong>Algumas fontes não responderam:</strong><ul>${warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join('')}</ul>${needsCredentials ? '<button class="text-button" type="button" data-open-api-settings>Configurar fontes de imagem</button>' : ''}</div>`;
+}
+
+function selectCover(index) {
+  const item = state.coverResults[index];
+  const form = document.querySelector('#work-form');
+  if (!item || !form) return;
+  form.elements.coverUrl.value = item.coverUrl;
+  if (!form.elements.creator.value.trim() && item.creator) form.elements.creator.value = item.creator;
+  if (!form.elements.year.value.trim() && item.year) form.elements.year.value = item.year;
+  state.selectedImageSource = {
+    provider: item.provider,
+    providerKey: item.providerKey,
+    externalId: item.externalId,
+    externalUrl: item.externalUrl,
+    selectedAt: new Date().toISOString(),
+  };
+  document.querySelectorAll('.cover-result').forEach((button, buttonIndex) => {
+    button.classList.toggle('selected', buttonIndex === index);
+  });
+  showToast(`Imagem selecionada de ${item.provider}. Salve a obra para incluí-la no JSON.`);
+}
+
+function openApiSettings() {
+  const root = document.querySelector('#dialog-root');
+  const editorForm = root.querySelector('#work-form');
+  const editorDraft = editorForm ? Object.fromEntries(new FormData(editorForm).entries()) : null;
+  const previousEditingId = state.editingId;
+  const previousImageSource = state.selectedImageSource;
+  const previousCategoryChanged = state.categoryChanged;
+
+  const resumeEditor = () => {
+    root.innerHTML = '';
+    if (!editorDraft) return;
+    openEditor(previousEditingId);
+    const form = root.querySelector('#work-form');
+    for (const [name, value] of Object.entries(editorDraft)) {
+      if (form?.elements?.[name]) form.elements[name].value = value;
+    }
+    state.selectedImageSource = previousImageSource;
+    state.categoryChanged = previousCategoryChanged;
+  };
+
+  root.innerHTML = `
+    <div class="dialog-backdrop" data-close-settings>
+      <section class="editor-dialog api-dialog" role="dialog" aria-modal="true" aria-labelledby="api-settings-title">
+        <div class="dialog-heading"><div><p class="eyebrow">INTEGRAÇÕES EXTERNAS</p><h2 id="api-settings-title">Fontes de imagem</h2></div><button class="icon-button" type="button" data-close-settings aria-label="Fechar">×</button></div>
+        <div class="api-intro"><p>Google Books e AniList funcionam sem chave. Para consultar filmes, séries e jogos, informe suas credenciais pessoais.</p><p><strong>Privacidade:</strong> as chaves ficam apenas no armazenamento local deste navegador. Não são incluídas em <code>obras.json</code> nem no repositório GitHub. Você precisará configurá-las novamente em outro navegador ou dispositivo.</p><p>Como o site é estático, as credenciais são usadas pelo navegador nas consultas. Não coloque chaves no código-fonte nem em arquivos commitados.</p></div>
+        <form id="api-settings-form" class="api-settings-form">
+          <label class="form-field"><span>TMDB — API Read Access Token</span><input name="tmdbToken" type="password" autocomplete="off" spellcheck="false" placeholder="Cole o Read Access Token" value="${escapeHtml(state.apiKeys.tmdbToken)}" /><small>Necessário para pesquisar filmes e séries. <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noreferrer">Solicitar credencial no TMDB ↗</a></small></label>
+          <label class="form-field"><span>RAWG — API Key</span><input name="rawgKey" type="password" autocomplete="off" spellcheck="false" placeholder="Cole sua chave da RAWG" value="${escapeHtml(state.apiKeys.rawgKey)}" /><small>Necessária para pesquisar jogos. <a href="https://rawg.io/apidocs" target="_blank" rel="noreferrer">Solicitar credencial na RAWG ↗</a></small></label>
+          <div class="api-attribution"><strong>Atribuição dos serviços</strong><p>O TMDB exige o logotipo aprovado e o aviso de atribuição na seção de créditos do aplicativo. A RAWG exige um link ativo para seu site nas páginas que utilizam seus dados.</p></div>
+          <div class="dialog-footer"><button class="button button-danger" id="clear-api-settings" type="button">Limpar chaves</button><div class="dialog-actions"><button class="button button-quiet" type="button" data-close-settings>Cancelar</button><button class="button button-primary" type="submit">Salvar neste navegador</button></div></div>
+        </form>
+      </section>
+    </div>
+  `;
+  root.querySelectorAll('[data-close-settings]').forEach((element) => element.addEventListener('click', (event) => {
+    if (event.target === element || element.classList.contains('icon-button') || element.tagName === 'BUTTON') resumeEditor();
+  }));
+  root.querySelector('#api-settings-form')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    state.apiKeys = saveApiSettings({ tmdbToken: form.get('tmdbToken'), rawgKey: form.get('rawgKey') });
+    resumeEditor();
+    showToast('Configurações de API salvas neste navegador.');
+  });
+  root.querySelector('#clear-api-settings')?.addEventListener('click', () => {
+    clearApiSettings();
+    state.apiKeys = { tmdbToken: '', rawgKey: '' };
+    resumeEditor();
+    showToast('Chaves removidas deste navegador.');
+  });
+}
 function handleSave(event) {
   event.preventDefault();
   const form = new FormData(event.currentTarget);
@@ -251,6 +455,7 @@ function handleSave(event) {
     return;
   }
 
+  const existing = state.editingId ? state.catalog.works.find((item) => item.id === state.editingId) : null;
   try {
     const work = normalizeWork({
       id: state.editingId || createId(),
@@ -258,10 +463,14 @@ function handleSave(event) {
       category: form.get('category'),
       rating: ratingValue === '' ? null : Number(ratingValue),
       completedAt: form.get('completedAt'),
+      sourceDateText: existing?.sourceDateText || '',
       creator: form.get('creator'),
       year,
       coverUrl: form.get('coverUrl'),
       notes: form.get('notes'),
+      source: existing?.source || null,
+      imageSource: state.selectedImageSource || (form.get('coverUrl') === existing?.coverUrl ? existing?.imageSource : null),
+      needsCategoryReview: form.get('category') === 'outro' && !state.categoryChanged && Boolean(existing?.needsCategoryReview),
     });
 
     if (state.editingId) {
@@ -296,6 +505,7 @@ async function handleImport(event) {
       state.catalog = imported;
       state.search = '';
       state.category = 'todos';
+      state.reviewOnly = false;
       render();
       showToast('Catálogo importado. Exporte o JSON para atualizar o repositório.');
     }
@@ -317,6 +527,7 @@ function showToast(message, kind = 'success') {
 
 async function start() {
   app.innerHTML = '<div class="loading-screen"><span class="loading-mark">e.</span><p>Preparando sua estante...</p></div>';
+  state.apiKeys = loadApiSettings();
   try {
     state.catalog = await loadCatalog();
     render();

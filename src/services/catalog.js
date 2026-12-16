@@ -25,6 +25,7 @@ export async function loadCatalog() {
   return {
     schemaVersion: Number(catalog.schemaVersion) || 1,
     updatedAt: catalog.updatedAt || null,
+    importedFrom: catalog.importedFrom || null,
     works: catalog.works.map(normalizeWork),
   };
 }
@@ -50,11 +51,14 @@ export function normalizeWork(work) {
     category: CATEGORIES.some((item) => item.value === work.category) ? work.category : 'outro',
     rating,
     completedAt: normalizeDate(work.completedAt),
+    sourceDateText: String(work.sourceDateText || ''),
     coverUrl: safeUrl(work.coverUrl),
     notes: String(work.notes || ''),
     creator: String(work.creator || ''),
     year: work.year ? String(work.year) : '',
     source: work.source && typeof work.source === 'object' ? work.source : null,
+    imageSource: work.imageSource && typeof work.imageSource === 'object' ? work.imageSource : null,
+    needsCategoryReview: Boolean(work.needsCategoryReview),
   };
 }
 
@@ -75,13 +79,16 @@ export function safeUrl(value) {
 function normalizeDate(value) {
   if (!value) return '';
   const date = String(value);
-  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return '';
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return Number.isNaN(parsed.getTime()) ? '' : date;
 }
 
 export function makeExport(catalog) {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     updatedAt: new Date().toISOString().slice(0, 10),
+    importedFrom: catalog.importedFrom || null,
     works: catalog.works.map((work) => ({ ...work })),
   };
 }
@@ -111,5 +118,10 @@ export async function parseCatalogFile(file) {
     if (ids.has(work.id)) throw new Error(`ID duplicado no arquivo: ${work.id}`);
     ids.add(work.id);
   }
-  return { schemaVersion: 1, updatedAt: raw.updatedAt || null, works };
+  return {
+    schemaVersion: 2,
+    updatedAt: raw.updatedAt || null,
+    importedFrom: raw.importedFrom || null,
+    works,
+  };
 }

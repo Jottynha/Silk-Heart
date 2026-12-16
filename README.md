@@ -1,86 +1,110 @@
 # Estante — Acervo pessoal
 
-Aplicação estática feita com **Vite + JavaScript**, preparada para publicação no GitHub Pages. O catálogo é mantido em `public/data/obras.json`; não há backend nem banco de dados externo.
+Aplicação estática feita com **Vite + JavaScript**, preparada para GitHub Pages. O catálogo fica em `public/data/obras.json`; não há backend ou banco de dados externo.
 
 ## Requisitos
 
-- Node.js 22.12.0 ou superior (necessário para a versão atual do Vite 8).
+- Node.js 22.12 ou superior (requisito do Vite 8).
 - npm.
+- Para repetir a importação do PDF: Poppler (`pdftotext`). O catálogo já importado está incluído; essa ferramenta só é necessária se você quiser reconstruí-lo a partir do arquivo PDF.
 
-## Rodar localmente
+## Executar localmente
 
 ```bash
 npm install
 npm run dev
 ```
 
-O Vite exibirá o endereço local no terminal, normalmente `http://localhost:5173/`.
+O Vite mostrará o endereço local, normalmente `http://localhost:5173/`.
 
-## Gerar e testar a versão de publicação
+Para validar a versão de produção:
 
 ```bash
 npm run build
 npm run preview
 ```
 
-Os arquivos finais ficam na pasta `dist/`.
+Os arquivos prontos para hospedagem ficam em `dist/`.
 
-## Como o catálogo funciona
+## Catálogo e fluxo de atualização
 
-O arquivo inicial é `public/data/obras.json`:
+O arquivo principal é `public/data/obras.json`. Cada obra contém `id`, `title`, `category`, `rating`, `completedAt`, `sourceDateText`, `coverUrl`, `creator`, `year`, `notes`, `source`, `imageSource` e `needsCategoryReview`.
 
-```json
-{
-  "schemaVersion": 1,
-  "updatedAt": "2026-12-16",
-  "works": []
-}
+A interface permite adicionar, editar e excluir obras, pesquisar e filtrar a coleção, procurar capas e selecionar uma referência visual. As alterações feitas na sessão não são gravadas automaticamente no repositório.
+
+Para persistir as alterações:
+
+1. Abra o site e faça as alterações.
+2. Clique em **Exportar JSON**.
+3. Substitua `public/data/obras.json` pelo arquivo baixado.
+4. Faça `git add public/data/obras.json`, `git commit` e `git push`.
+5. O GitHub Actions publica a nova versão.
+
+Use **Importar JSON** para carregar um catálogo anterior. A importação substitui o catálogo em memória; exporte o resultado e envie o arquivo ao repositório para torná-lo permanente.
+
+## Importação do PDF original
+
+O arquivo `public/data/obras.json` já contém 663 registros extraídos do PDF fornecido. O PDF não especificava explicitamente o tipo de mídia; por isso, os títulos que não puderam ser classificados com segurança foram mantidos em `outro` e marcados com `needsCategoryReview: true`. Use o filtro **Revisar tipo** na interface para corrigir esses casos.
+
+O importador reutilizável está em `scripts/import_pdf_catalog.py`. Com o Poppler instalado, execute a partir da raiz do projeto:
+
+```bash
+python scripts/import_pdf_catalog.py "/caminho/para/seu-catalogo.pdf"
 ```
 
-Cada registro pode conter:
+Ou indique outro arquivo de saída:
 
-- `id`: identificador único;
-- `title`: título da obra;
-- `category`: `livro`, `filme`, `serie`, `jogo`, `anime-manga`, `quadrinho`, `musica` ou `outro`;
-- `rating`: nota de 0 a 5, em intervalos de 0,5, ou `null`;
-- `completedAt`: data no formato `AAAA-MM-DD` ou string vazia;
-- `coverUrl`: endereço HTTP(S) da capa;
-- `creator`: autor, direção, estúdio ou criador;
-- `year`: ano, opcional;
-- `notes`: anotações pessoais.
+```bash
+python scripts/import_pdf_catalog.py "/caminho/para/seu-catalogo.pdf" --output public/data/obras-novo.json
+```
 
-### Fluxo para atualizar o repositório
+A importação preserva o título como aparece no PDF, a nota, a data interpretada quando válida e o texto original da data em `sourceDateText`. Registros sem data continuam sem data. Se a entrada apresentar duas datas, o texto integral é preservado, enquanto `completedAt` recebe a primeira data interpretada para permitir ordenação; revise esses casos manualmente.
 
-1. Abra o site e adicione, edite ou remova obras.
-2. Clique em **Exportar JSON**. O navegador baixa um arquivo `obras.json` atualizado.
-3. Substitua `public/data/obras.json` pelo arquivo exportado.
-4. Faça commit e push para a branch `main`.
-5. O GitHub Actions gera e publica a versão atualizada no GitHub Pages.
+## Busca automática de capas
 
-As alterações feitas na interface não gravam diretamente no repositório. Elas ficam na memória da página até serem exportadas. Por isso, exporte o JSON antes de fechar ou atualizar a página.
+A pesquisa é feita no próprio navegador, sem servidor intermediário:
 
-Para carregar uma cópia de catálogo, use **Importar JSON**. A importação substitui os registros exibidos na sessão atual; ela não altera o arquivo no GitHub até que você exporte e envie o resultado.
+| Categoria | Serviço | Credencial |
+|---|---|---|
+| Livros | Google Books | Não é exigida para volumes públicos |
+| Filmes e séries | TMDB | Read Access Token |
+| Jogos | RAWG | API Key |
+| Anime e mangá | AniList | Não é exigida para consultas GraphQL públicas |
+| Quadrinhos | Google Books e AniList | Não é exigida |
+
+A categoria **Música** ainda não possui integração automática nesta versão. Para Música e Outros, é possível inserir uma URL de imagem manualmente.
+
+### Configurar credenciais
+
+No site, clique em **Fontes de imagem**. As credenciais do TMDB e da RAWG são guardadas no `localStorage` do navegador e **não** são incorporadas ao JSON, ao pacote de build ou ao repositório. Elas precisam ser cadastradas novamente em outro navegador/dispositivo. Como qualquer código executado no navegador, as chaves podem ser vistas pelo próprio usuário no navegador e nas requisições que ele faz; não use credenciais com privilégios sensíveis.
+
+- [Criar/consultar credencial do TMDB](https://www.themoviedb.org/settings/api)
+- [Solicitar API Key da RAWG](https://rawg.io/apidocs)
+
+As integrações podem estar sujeitas a limites, disponibilidade, políticas e alterações dos respectivos serviços. Verifique as condições antes de disponibilizar o site para uso comercial. O plano gratuito da RAWG é destinado a projetos não comerciais/pessoais e exige link ativo para a RAWG nas páginas que utilizam dados. O TMDB oferece sua API gratuitamente para usos não comerciais com atribuição obrigatória.
+
+O rodapé do site inclui o crédito do TMDB e o aviso de atribuição exigido, além dos links dos outros provedores. Não remova esses créditos enquanto usar as respectivas fontes.
 
 ## Publicação no GitHub Pages
 
-1. Crie um repositório no GitHub e envie todos os arquivos deste projeto.
-2. Mantenha o workflow `.github/workflows/deploy.yml`.
-3. Abra **Settings → Pages** no repositório.
-4. Em **Build and deployment → Source**, escolha **GitHub Actions**.
-5. Envie um commit para `main` ou execute manualmente o workflow na aba **Actions**.
+1. Crie um repositório no GitHub e envie os arquivos do projeto.
+2. Mantenha `.github/workflows/deploy.yml`.
+3. Abra **Settings → Pages**.
+4. Em **Build and deployment → Source**, selecione **GitHub Actions**.
+5. Envie um commit para a branch `main` ou execute o workflow pela aba **Actions**.
 
-O `vite.config.js` detecta automaticamente o nome do repositório no GitHub Actions e configura o caminho-base para URLs no formato `https://usuario.github.io/nome-do-repositorio/`. Para repositórios de usuário (`usuario.github.io`), usa `/`. Localmente, também usa `/`.
+O `vite.config.js` configura o caminho-base para repositórios de projeto (`/nome-do-repositorio/`) durante o GitHub Actions. Para repositórios de usuário (`usuario.github.io`), utiliza `/`.
 
 ## Estrutura
 
 ```text
 estante-virtual/
 ├── .github/workflows/deploy.yml
-├── public/
-│   ├── data/obras.json
-│   └── images/
+├── public/data/obras.json
+├── scripts/import_pdf_catalog.py
 ├── src/
 │   ├── services/catalog.js
+│   ├── services/image-search.js
 │   ├── main.js
 │   └── style.css
 ├── index.html
@@ -88,8 +112,9 @@ estante-virtual/
 └── vite.config.js
 ```
 
-## Próximas etapas
+## Fontes oficiais das APIs
 
-- Importar o catálogo existente a partir do PDF e revisar títulos ambíguos.
-- Integrar pesquisa de referências visuais por categoria (livros, filmes/séries e jogos).
-- Adicionar seleção entre diferentes capas e edições antes de salvar.
+- [Google Books API](https://developers.google.com/books/docs/v1/reference/volumes/list)
+- [TMDB API e atribuição](https://developer.themoviedb.org/docs/faq)
+- [RAWG API](https://rawg.io/apidocs)
+- [AniList GraphQL API](https://docs.anilist.co/guide/graphql/)
