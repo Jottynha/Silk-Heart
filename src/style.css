@@ -319,3 +319,31 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .dialog-footer { gap: 10px; }
   .api-dialog .dialog-footer { align-items: stretch; }
 }
+
+/* Persistência local dos rascunhos */
+.persistence-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin: -22px 0 28px;
+  padding: 14px 16px;
+  border: 1px solid #514a36;
+  border-radius: 5px;
+  background: #1d1b16;
+}
+.persistence-active { border-color: #52634b; background: #191e18; }
+.persistence-conflict { border-color: #765b43; background: #211c17; }
+.persistence-copy { display: flex; flex: 1 1 auto; flex-direction: column; gap: 5px; min-width: 0; }
+.persistence-copy strong { color: #e0d3b8; font-size: 11px; }
+.persistence-active .persistence-copy strong { color: #c8d9bb; }
+.persistence-copy span, .persistence-copy small { color: #a29a89; font-size: 10px; line-height: 1.55; }
+.persistence-copy small { color: #817b6e; }
+.persistence-copy code { color: #e1c78f; }
+.persistence-actions { display: flex; flex: 0 0 auto; align-items: center; flex-wrap: wrap; gap: 10px; }
+.persistence-actions .text-button { margin: 0; white-space: nowrap; }
+@media (max-width: 720px) {
+  .persistence-notice { align-items: stretch; flex-direction: column; margin: -10px 0 24px; }
+  .persistence-actions { width: 100%; }
+  .persistence-actions .button { width: 100%; }
+}

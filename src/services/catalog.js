@@ -1,4 +1,4 @@
-const DATA_URL = `${import.meta.env.BASE_URL}data/obras.json`;
+const DATA_URL = `${import.meta.env?.BASE_URL || '/'}data/obras.json`;
 
 export const CATEGORIES = [
   { value: 'livro', label: 'Livros' },
@@ -94,7 +94,8 @@ export function makeExport(catalog) {
 }
 
 export function downloadCatalog(catalog) {
-  const content = JSON.stringify(makeExport(catalog), null, 2);
+  const exportData = makeExport(catalog);
+  const content = JSON.stringify(exportData, null, 2);
   const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -104,6 +105,7 @@ export function downloadCatalog(catalog) {
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
+  return exportData;
 }
 
 export async function parseCatalogFile(file) {

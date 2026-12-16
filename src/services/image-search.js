@@ -4,21 +4,68 @@ const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w500';
 const RAWG_API = 'https://api.rawg.io/api/games';
 const ANILIST_API = 'https://graphql.anilist.co';
 
+function firstText(...values) {
+  return values.find((value) => typeof value === 'string' && value.trim())?.trim() || '';
+}
+
+function describeApiError(payload, response) {
+  const apiError = payload?.error;
+  const nestedErrors = Array.isArray(apiError?.errors)
+    ? apiError.errors
+    : Array.isArray(payload?.errors)
+      ? payload.errors
+      : [];
+  const nestedMessages = nestedErrors
+    .map((item) => firstText(item?.message, item?.reason, item?.domain))
+    .filter(Boolean);
+
+  const message = firstText(
+    typeof apiError === 'string' ? apiError : '',
+    apiError?.message,
+    payload?.status_message,
+    payload?.detail,
+    payload?.message,
+    ...nestedMessages,
+  );
+
+  const status = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
+  return message ? `${message} (${status})` : `A fonte respondeu com ${status}.`;
+}
+
+function readableError(error, fallback = 'A fonte não respondeu.') {
+  if (typeof error === 'string' && error.trim()) return error.trim();
+  if (error instanceof Error && typeof error.message === 'string' && error.message.trim()) {
+    return error.message.trim();
+  }
+  if (error && typeof error === 'object') {
+    const message = firstText(error.message, error.error?.message, error.detail);
+    if (message) return message;
+    try {
+      return JSON.stringify(error);
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
 async function fetchJson(url, options = {}) {
   let response;
   try {
     response = await fetch(url, options);
   } catch (error) {
-    throw new Error(`Falha de conexão: ${error.message || 'verifique sua conexão.'}`);
+    throw new Error(`Falha de conexão: ${readableError(error, 'verifique sua conexão.')}`);
   }
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const message = payload?.status_message || payload?.error || payload?.detail;
-    throw new Error(message || `A fonte respondeu com HTTP ${response.status}.`);
+    throw new Error(describeApiError(payload, response));
   }
   if (Array.isArray(payload?.errors) && payload.errors.length) {
-    throw new Error(payload.errors.map((item) => item.message).filter(Boolean).join(' ') || 'A API retornou um erro GraphQL.');
+    const messages = payload.errors
+      .map((item) => firstText(item?.message, item?.extensions?.message))
+      .filter(Boolean);
+    throw new Error(messages.join(' ') || 'A API retornou um erro GraphQL.');
   }
   return payload;
 }
@@ -62,15 +109,39 @@ function normaliseBook(item) {
   };
 }
 
+function normalizeSearchText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function bookTitleScore(title, query) {
+  const normalizedTitle = normalizeSearchText(title);
+  const normalizedQuery = normalizeSearchText(query);
+  if (!normalizedTitle || !normalizedQuery) return 0;
+  if (normalizedTitle === normalizedQuery) return 4;
+  if (normalizedTitle.startsWith(normalizedQuery)) return 3;
+  if (normalizedTitle.includes(normalizedQuery)) return 2;
+  return 1;
+}
+
 async function searchGoogleBooks(query) {
+  // Usa a busca textual geral em vez de intitle:. Há relatos recentes de
+  // regressão na API para consultas com operadores de campo, incluindo intitle.
   const params = new URLSearchParams({
-    q: `intitle:${query}`,
+    q: query,
     maxResults: '10',
     printType: 'books',
     orderBy: 'relevance',
   });
   const data = await fetchJson(`${GOOGLE_BOOKS_API}?${params}`);
-  return (data.items || []).map(normaliseBook).filter(Boolean);
+  return (data.items || [])
+    .map(normaliseBook)
+    .filter(Boolean)
+    .sort((a, b) => bookTitleScore(b.title, query) - bookTitleScore(a.title, query));
 }
 
 function normaliseTmdb(item, type) {
@@ -191,20 +262,23 @@ export async function searchArtwork({ query, category, credentials = {} }) {
   let providers = [];
   switch (category) {
     case 'livro':
-      providers = [() => searchGoogleBooks(cleanQuery)];
+      providers = [{ name: 'Google Books', search: () => searchGoogleBooks(cleanQuery) }];
       break;
     case 'filme':
     case 'serie':
-      providers = [() => searchTmdb(cleanQuery, category, credentials.tmdbToken)];
+      providers = [{ name: 'TMDB', search: () => searchTmdb(cleanQuery, category, credentials.tmdbToken) }];
       break;
     case 'jogo':
-      providers = [() => searchRawg(cleanQuery, credentials.rawgKey)];
+      providers = [{ name: 'RAWG', search: () => searchRawg(cleanQuery, credentials.rawgKey) }];
       break;
     case 'anime-manga':
-      providers = [() => searchAniList(cleanQuery)];
+      providers = [{ name: 'AniList', search: () => searchAniList(cleanQuery) }];
       break;
     case 'quadrinho':
-      providers = [() => searchGoogleBooks(cleanQuery), () => searchAniList(cleanQuery)];
+      providers = [
+        { name: 'Google Books', search: () => searchGoogleBooks(cleanQuery) },
+        { name: 'AniList', search: () => searchAniList(cleanQuery) },
+      ];
       break;
     case 'musica':
       throw new Error('A busca automática de capas de música ainda não foi integrada. Você pode informar uma URL de imagem manualmente.');
@@ -213,12 +287,12 @@ export async function searchArtwork({ query, category, credentials = {} }) {
       throw new Error('Escolha uma categoria compatível com as fontes automáticas ou informe uma URL de imagem manualmente.');
   }
 
-  const responses = await Promise.allSettled(providers.map((provider) => provider()));
+  const responses = await Promise.allSettled(providers.map((provider) => provider.search()));
   const results = [];
   const warnings = [];
-  responses.forEach((response) => {
+  responses.forEach((response, index) => {
     if (response.status === 'fulfilled') results.push(...response.value);
-    else warnings.push(response.reason?.message || 'Uma das fontes não respondeu.');
+    else warnings.push(`${providers[index].name}: ${readableError(response.reason)}`);
   });
 
   const unique = new Map();

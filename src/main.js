@@ -8,6 +8,14 @@ import {
   parseCatalogFile,
 } from './services/catalog.js';
 import {
+  clearLocalDraft,
+  fingerprintCatalog,
+  loadLocalDraft,
+  markLocalDraftExported,
+  normalizeDraftCatalog,
+  saveLocalDraft,
+} from './services/local-draft.js';
+import {
   clearApiSettings,
   loadApiSettings,
   saveApiSettings,
@@ -26,6 +34,9 @@ const state = {
   coverResults: [],
   selectedImageSource: null,
   categoryChanged: false,
+  publishedCatalog: null,
+  publishedFingerprint: null,
+  persistence: { status: 'none', savedAt: null, conflictingDraft: null, error: null },
 };
 
 const categoryLabel = (value) => CATEGORIES.find((item) => item.value === value)?.label || 'Outros';
@@ -70,8 +81,8 @@ function render() {
           `).join('')}
         </nav>
         <div class="sidebar-bottom">
-          <div class="private-note"><span class="lock-mark">◇</span><div><strong>Seu acervo</strong><small>Dados versionados no GitHub</small></div></div>
-          <small class="sidebar-version">ESTANTE · VERSÃO 1.1</small>
+          <div class="private-note"><span class="lock-mark">◇</span><div><strong>Seu acervo</strong><small>Rascunho salvo no navegador</small></div></div>
+          <small class="sidebar-version">ESTANTE · VERSÃO 1.2</small>
         </div>
       </aside>
 
@@ -95,6 +106,8 @@ function render() {
           </div>
           <div class="intro-decoration" aria-hidden="true"><span class="decoration-line"></span><span class="decoration-orbit orbit-one"></span><span class="decoration-orbit orbit-two"></span><span class="decoration-star">✳</span></div>
         </section>
+
+        ${renderPersistenceNotice()}
 
         ${needsReview ? `
           <section class="import-notice" aria-label="Categorias pendentes de revisão">
@@ -207,10 +220,10 @@ function bindEvents() {
   document.querySelector('#add-button')?.addEventListener('click', () => openEditor());
   document.querySelector('#empty-add-button')?.addEventListener('click', () => openEditor());
   document.querySelector('#api-settings-button')?.addEventListener('click', openApiSettings);
-  document.querySelector('#export-button')?.addEventListener('click', () => {
-    downloadCatalog(state.catalog);
-    showToast('Arquivo obras.json exportado. Substitua public/data/obras.json no repositório.');
-  });
+  document.querySelector('#export-button')?.addEventListener('click', exportCurrentCatalog);
+  document.querySelector('[data-export-local-draft]')?.addEventListener('click', exportCurrentCatalog);
+  document.querySelector('[data-discard-local-draft]')?.addEventListener('click', discardLocalDraft);
+  document.querySelector('[data-restore-local-draft]')?.addEventListener('click', restoreConflictingDraft);
   document.querySelector('#import-button')?.addEventListener('click', () => document.querySelector('#import-file').click());
   document.querySelector('#import-file')?.addEventListener('change', handleImport);
   document.querySelector('#search-input')?.addEventListener('input', (event) => {
@@ -277,7 +290,7 @@ function openEditor(id = null) {
               <button class="button button-secondary" id="cover-search-button" type="button"><span>⌕</span> Buscar capa automaticamente</button>
               <div id="cover-search-panel" class="cover-search-panel" aria-live="polite"></div>
             </div>
-            <label class="form-field field-full"><span>Endereço da capa ou pôster</span><input name="coverUrl" type="url" placeholder="https://..." value="${escapeHtml(existing?.coverUrl || '')}" /><small>Também é possível inserir uma URL manualmente. A URL da imagem selecionada será guardada no seu JSON.</small></label>
+            <label class="form-field field-full"><span>Endereço da capa ou pôster</span><input name="coverUrl" type="url" placeholder="https://..." value="${escapeHtml(existing?.coverUrl || '')}" /><small>Também é possível inserir uma URL manualmente. A imagem escolhida e a origem ficam salvas no rascunho deste navegador e no JSON exportado.</small></label>
             <label class="form-field field-full"><span>Anotações pessoais</span><textarea name="notes" rows="4" maxlength="12000" placeholder="O que você gostaria de registrar sobre esta obra?">${escapeHtml(existing?.notes || '')}</textarea></label>
           </div>
           <div class="dialog-footer">
@@ -478,6 +491,7 @@ function handleSave(event) {
     } else {
       state.catalog.works = [work, ...state.catalog.works];
     }
+    persistCurrentCatalog();
     closeEditor();
     render();
     showToast('Alteração pronta para exportar em obras.json.');
@@ -490,6 +504,7 @@ function deleteWork(id) {
   const work = state.catalog.works.find((item) => item.id === id);
   if (!work || !window.confirm(`Excluir "${work.title}" do catálogo atual?`)) return;
   state.catalog.works = state.catalog.works.filter((item) => item.id !== id);
+  persistCurrentCatalog();
   closeEditor();
   render();
   showToast('Obra removida. Exporte o JSON para confirmar a alteração no repositório.');
@@ -506,8 +521,9 @@ async function handleImport(event) {
       state.search = '';
       state.category = 'todos';
       state.reviewOnly = false;
+      persistCurrentCatalog();
       render();
-      showToast('Catálogo importado. Exporte o JSON para atualizar o repositório.');
+      showToast('Catálogo importado e salvo automaticamente neste navegador.');
     }
   } catch (error) {
     showToast(error.message || 'Não foi possível importar o arquivo.', 'error');
@@ -525,11 +541,103 @@ function showToast(message, kind = 'success') {
   toastTimer = setTimeout(() => { root.innerHTML = ''; }, 4200);
 }
 
+function renderPersistenceNotice() {
+  const savedLabel = state.persistence.savedAt
+    ? new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(state.persistence.savedAt))
+    : 'agora';
+
+  if (state.persistence.status === 'active') {
+    return `
+      <section class="persistence-notice persistence-active" aria-live="polite">
+        <div class="persistence-copy"><strong>✓ Alterações salvas automaticamente neste navegador</strong><span>Último salvamento: ${escapeHtml(savedLabel)}. As capas escolhidas também foram registradas no catálogo como URLs e referências das fontes.</span><small>Para publicar as alterações para todos os visitantes, exporte o JSON e atualize <code>public/data/obras.json</code> no GitHub.</small></div>
+        <div class="persistence-actions"><button class="button button-secondary" type="button" data-export-local-draft>Exportar para GitHub</button><button class="text-button" type="button" data-discard-local-draft>Descartar rascunho</button></div>
+      </section>
+    `;
+  }
+
+  if (state.persistence.status === 'conflict') {
+    const count = state.persistence.conflictingDraft?.catalog?.works?.length || 0;
+    const conflictDate = state.persistence.conflictingDraft?.savedAt
+      ? new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(state.persistence.conflictingDraft.savedAt))
+      : 'data desconhecida';
+    return `
+      <section class="persistence-notice persistence-conflict" aria-live="polite">
+        <div class="persistence-copy"><strong>Há um rascunho local de outra versão do catálogo</strong><span>O repositório publicado foi atualizado desde o último salvamento deste navegador. O rascunho antigo foi preservado (${count} obras; ${escapeHtml(conflictDate)}).</span><small>Escolha recuperar o rascunho local ou descartá-lo e continuar com a versão publicada. Recuperar o rascunho substitui o catálogo atual na sessão.</small></div>
+        <div class="persistence-actions"><button class="button button-secondary" type="button" data-restore-local-draft>Recuperar meu rascunho</button><button class="text-button" type="button" data-discard-local-draft>Descartar rascunho</button></div>
+      </section>
+    `;
+  }
+
+  if (state.persistence.status === 'error') {
+    return `<section class="persistence-notice persistence-conflict"><div class="persistence-copy"><strong>Não foi possível salvar automaticamente</strong><span>${escapeHtml(state.persistence.error || 'O armazenamento local não está disponível.')}</span><small>Exporte o JSON para guardar suas alterações.</small></div><div class="persistence-actions"><button class="button button-secondary" type="button" data-export-local-draft>Exportar JSON</button></div></section>`;
+  }
+  return '';
+}
+
+function persistCurrentCatalog() {
+  try {
+    const draft = saveLocalDraft(state.catalog, state.publishedFingerprint);
+    state.persistence = { status: 'active', savedAt: draft.savedAt, conflictingDraft: null, error: null };
+  } catch (error) {
+    state.persistence = { ...state.persistence, status: 'error', error: error.message };
+  }
+}
+
+function exportCurrentCatalog() {
+  const exportData = downloadCatalog(state.catalog);
+  if (state.persistence.status === 'active') markLocalDraftExported(exportData);
+  showToast('obras.json baixado. Substitua public/data/obras.json no repositório e faça commit + push.');
+}
+
+function discardLocalDraft() {
+  if (!window.confirm('Descartar o rascunho salvo neste navegador e voltar à versão publicada do GitHub?')) return;
+  clearLocalDraft();
+  state.catalog = state.publishedCatalog;
+  state.persistence = { status: 'none', savedAt: null, conflictingDraft: null, error: null };
+  render();
+  showToast('Rascunho local descartado. A versão publicada foi restaurada.');
+}
+
+function restoreConflictingDraft() {
+  const draft = state.persistence.conflictingDraft || loadLocalDraft();
+  if (!draft?.catalog) {
+    showToast('Não foi possível recuperar o rascunho local.', 'error');
+    return;
+  }
+  if (!window.confirm('Recuperar o rascunho antigo? Ele substituirá a versão publicada nesta sessão. Exporte e revise o JSON antes de enviá-lo ao GitHub.')) return;
+  try {
+    state.catalog = normalizeDraftCatalog(draft.catalog);
+    persistCurrentCatalog();
+    render();
+    showToast('Rascunho recuperado e salvo neste navegador.');
+  } catch (error) {
+    showToast(error.message, 'error');
+  }
+}
+
 async function start() {
   app.innerHTML = '<div class="loading-screen"><span class="loading-mark">e.</span><p>Preparando sua estante...</p></div>';
   state.apiKeys = loadApiSettings();
   try {
-    state.catalog = await loadCatalog();
+    const publishedCatalog = await loadCatalog();
+    state.publishedCatalog = publishedCatalog;
+    state.publishedFingerprint = fingerprintCatalog(publishedCatalog);
+    const draft = loadLocalDraft();
+
+    if (draft?.exportedFingerprint && draft.exportedFingerprint === state.publishedFingerprint) {
+      // The exported local draft has reached GitHub Pages; remove the now-synced copy.
+      clearLocalDraft();
+      state.catalog = publishedCatalog;
+    } else if (draft && draft.baseFingerprint === state.publishedFingerprint) {
+      state.catalog = normalizeDraftCatalog(draft.catalog);
+      state.persistence = { status: 'active', savedAt: draft.savedAt || null, conflictingDraft: null, error: null };
+    } else if (draft) {
+      // Keep the old draft intact and ask before replacing either version.
+      state.catalog = publishedCatalog;
+      state.persistence = { status: 'conflict', savedAt: draft.savedAt || null, conflictingDraft: draft, error: null };
+    } else {
+      state.catalog = publishedCatalog;
+    }
     render();
   } catch (error) {
     app.innerHTML = `<main class="load-error"><span class="brand-mark">e.</span><p class="eyebrow">ERRO AO ABRIR O ACERVO</p><h1>Não foi possível carregar as obras.</h1><p>${escapeHtml(error.message)}</p><p>Verifique se <code>public/data/obras.json</code> existe e contém um array chamado <code>works</code>.</p></main>`;

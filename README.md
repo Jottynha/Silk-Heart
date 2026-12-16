@@ -30,17 +30,21 @@ Os arquivos prontos para hospedagem ficam em `dist/`.
 
 O arquivo principal é `public/data/obras.json`. Cada obra contém `id`, `title`, `category`, `rating`, `completedAt`, `sourceDateText`, `coverUrl`, `creator`, `year`, `notes`, `source`, `imageSource` e `needsCategoryReview`.
 
-A interface permite adicionar, editar e excluir obras, pesquisar e filtrar a coleção, procurar capas e selecionar uma referência visual. As alterações feitas na sessão não são gravadas automaticamente no repositório.
+A interface permite adicionar, editar e excluir obras, pesquisar e filtrar a coleção, procurar capas e selecionar uma referência visual.
 
-Para persistir as alterações:
+### Salvamento automático e publicação
 
-1. Abra o site e faça as alterações.
-2. Clique em **Exportar JSON**.
-3. Substitua `public/data/obras.json` pelo arquivo baixado.
-4. Faça `git add public/data/obras.json`, `git commit` e `git push`.
-5. O GitHub Actions publica a nova versão.
+- Cada inclusão, edição, exclusão ou importação é salva automaticamente em um rascunho no `localStorage` do navegador. Ao fechar e abrir o site no mesmo navegador e dispositivo, as alterações continuam disponíveis.
+- Quando você escolhe uma capa em uma API, o catálogo guarda o endereço da imagem (`coverUrl`), a fonte, o identificador externo e o link da obra (`imageSource`). Esses dados também ficam no rascunho local.
+- Para tornar as alterações públicas e permanentes no site, clique em **Exportar JSON**, substitua `public/data/obras.json` pelo arquivo baixado e faça `git add`, `git commit` e `git push`. O GitHub Actions publica a nova versão.
+- Depois que a versão exportada chegar ao Pages, o site reconhece que o rascunho foi sincronizado e remove a cópia local. Se o catálogo remoto mudar antes disso, o site preserva o rascunho antigo e pede que você escolha entre recuperá-lo ou descartá-lo.
+- **Importar JSON** carrega outro catálogo e também salva essa versão como rascunho local.
 
-Use **Importar JSON** para carregar um catálogo anterior. A importação substitui o catálogo em memória; exporte o resultado e envie o arquivo ao repositório para torná-lo permanente.
+O salvamento automático local não sincroniza navegadores ou dispositivos diferentes. Além disso, `localhost` e `jottynha.github.io` são origens distintas e mantêm rascunhos separados. As credenciais TMDB/RAWG também continuam guardadas localmente no navegador.
+
+### As capas são copiadas para o repositório?
+
+Não. Por padrão, o site salva no catálogo a URL HTTPS e os metadados da imagem escolhida. O arquivo da imagem continua hospedado pelo provedor (Google Books, TMDB, RAWG ou AniList). Isso evita copiar arquivos de terceiros sem necessidade, mas significa que uma capa pode deixar de carregar caso o provedor altere ou remova o endereço. Para manter cópias próprias dentro de `public/images/`, seria necessário um processo adicional para baixar e verificar os arquivos, respeitando as licenças e condições de cada provedor.
 
 ## Importação do PDF original
 
@@ -87,11 +91,10 @@ O rodapé do site inclui o crédito do TMDB e o aviso de atribuição exigido, a
 
 ## Publicação no GitHub Pages
 
-1. Crie um repositório no GitHub e envie os arquivos do projeto.
-2. Mantenha `.github/workflows/deploy.yml`.
-3. Abra **Settings → Pages**.
-4. Em **Build and deployment → Source**, selecione **GitHub Actions**.
-5. Envie um commit para a branch `main` ou execute o workflow pela aba **Actions**.
+1. Envie os arquivos do projeto para a branch `main`.
+2. Abra **Settings → Pages** e, em **Build and deployment → Source**, selecione **GitHub Actions**.
+3. O workflow faz o build em um job, envia o artefato `github-pages` e publica em um segundo job dependente (`needs: build`).
+4. Acompanhe a execução na aba **Actions**. O workflow verifica se `dist/index.html` e `dist/assets/` foram gerados antes de enviar o artefato.
 
 O `vite.config.js` configura o caminho-base para repositórios de projeto (`/nome-do-repositorio/`) durante o GitHub Actions. Para repositórios de usuário (`usuario.github.io`), utiliza `/`.
 
@@ -104,6 +107,7 @@ estante-virtual/
 ├── scripts/import_pdf_catalog.py
 ├── src/
 │   ├── services/catalog.js
+│   ├── services/local-draft.js
 │   ├── services/image-search.js
 │   ├── main.js
 │   └── style.css
